@@ -236,6 +236,24 @@ h1 em{font-style:italic;font-weight:600;background:linear-gradient(94deg,var(--e
 .sums .tot b{font-weight:700;font-family:var(--display);font-variation-settings:'wdth' 110;letter-spacing:-.02em}
 .sums .rest b{color:var(--bad)}
 .sums .rest.ok b{color:var(--ok)}
+.sums .std span{color:var(--text-3)} .sums .std b{color:var(--text-2)}
+/* Jahresansicht */
+.jw-kopf{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.jw-kopf b{font-family:var(--display);font-size:22px;font-weight:300;min-width:70px;text-align:center}
+.jw-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:6px}
+.jw-kpis div{border:1px solid var(--line);border-radius:14px;background:var(--glass-2);padding:10px 12px}
+.jw-kpis small{display:block;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--text-3)}
+.jw-kpis b{display:block;font-family:var(--display);font-weight:300;font-size:20px;margin-top:2px;white-space:nowrap}
+.jw-kpis span{font-family:var(--mono);font-size:11px;color:var(--text-3)}
+.jw table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:12.5px;margin-top:8px}
+.jw th{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--text-3);font-weight:400;text-align:right;padding:4px 6px}
+.jw td{text-align:right;padding:6px;border-top:1px solid var(--line);white-space:nowrap}
+.jw th:first-child,.jw td:first-child{text-align:left}
+.jw td.leer{color:var(--text-3)}
+.jw tr.jetzt td{background:color-mix(in srgb,var(--amber) 9%,transparent)}
+.jw tfoot td{border-top:2px solid var(--text);font-weight:600}
+.jw .bar{display:block;height:4px;border-radius:3px;margin-top:3px;background:var(--ok);opacity:.55}
+.jw h4{margin:18px 0 0;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--text-3);font-weight:500}
 
 .zahlw{margin-top:8px;border:1px solid var(--line);border-radius:15px;overflow:hidden;background:var(--glass-2)}
 .zahl{display:flex;align-items:center;gap:11px;padding:10px 15px;border-top:1px solid var(--line);font-size:14px}
@@ -642,7 +660,7 @@ html,body{overflow-x:clip}
 .rb-liste .search{flex:1 1 100%;min-width:0}
 .rb-liste .seg{flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.rb-liste .seg button{flex:1 0 auto;padding:0 9px;font-size:13px}
 .rb-liste .selwrap{flex:1 1 calc(50% - 4px);min-width:0}.rb-liste .selwrap select{width:100%}
-.rb-liste #saldenBtn{flex:1}.rb-liste #newRech{flex:1}
+.rb-liste #saldenBtn,.rb-liste #jahrBtn{flex:1}.rb-liste #newRech{flex:1}
 .rb-liste .count{flex-basis:100%;text-align:left;margin:0}
 .rb-liste .grid{display:flex;flex-direction:column;gap:4px;margin-top:10px}
 .rb-liste .ptray{margin:12px 0 0}
@@ -784,6 +802,7 @@ html,body{overflow-x:clip}
     <span class="selwrap"><select id="cSel" aria-label="Auftraggeber"></select></span>
     <span class="selwrap"><select id="jSel" aria-label="Jahr"></select></span>
     <button class="pill" id="saldenBtn" type="button">Salden</button>
+    <button class="pill" id="jahrBtn" type="button" title="Jahresübersicht: Umsatz und Stunden je Monat und Auftraggeber">Jahr</button>
     <button class="pill primary" id="newRech" type="button">+ Rechnung</button>
     <span class="count" id="count"></span>
   </section>
@@ -891,6 +910,16 @@ html,body{overflow-x:clip}
     <button class="pill primary" type="submit">Speichern</button>
   </footer>
 </form></dialog>
+
+<!-- Jahresansicht -->
+<dialog id="dlgJahr"><div class="sheet">
+  <header><h3>Jahresansicht</h3><button class="pill icon-btn sm" type="button" data-close aria-label="Schließen">✕</button></header>
+  <div class="body jw">
+    <div class="jw-kopf"><button class="pill icon-btn sm" type="button" id="jwZur" aria-label="Vorjahr">‹</button><b id="jwJahr"></b><button class="pill icon-btn sm" type="button" id="jwVor" aria-label="Folgejahr">›</button></div>
+    <div id="jwInhalt"></div>
+  </div>
+  <footer><button class="pill" type="button" data-close>Schließen</button></footer>
+</div></dialog>
 
 <!-- Salden je Auftraggeber -->
 <dialog id="dlgSalden"><div class="sheet">
@@ -2476,7 +2505,7 @@ function summe(r){
   const rest = cent(brutto - bezahlt);
   const faellig = r.ziel ? plus(r.datum, r.ziel) : r.datum;
   return { netto:cent(netto), gruppen:[...gruppen.values()].sort((a,b) => b.satz - a.satz),
-    steuer, brutto, bezahlt, rest, faellig, stunden: r.positionen.filter(p => p.art === 'zeit' && p.einheit === 'Std.').reduce((s,p) => s + p.menge, 0) };
+    steuer, brutto, bezahlt, rest, faellig, stunden: cent(r.positionen.filter(p => p.einheit === 'Std.').reduce((s,p) => s + p.menge, 0)) };
 }
 function zustand(r){
   const s = summe(r);
@@ -2622,6 +2651,53 @@ function renderSalden(){
   }).join('') : '<p class="hint">' + (alle.length ? 'Alle Auftraggeber sind ausgeglichen.' : 'Noch keine festgeschriebene Rechnung.') + '</p>';
 }
 $('#saldenBtn').addEventListener('click', () => { renderSalden(); $('#dlgSalden').showModal(); });
+
+/* ═══════ Jahresansicht ═══════
+   Alle festgeschriebenen Rechnungen eines Jahres nach Rechnungsdatum: je Monat und je
+   Auftraggeber Anzahl, Stunden, Netto, Brutto und was davon noch offen ist.
+   Stornos zählen mit negativen Beträgen und Stunden – Original und Storno heben sich auf. */
+let jwJahr = null;
+function jahrDaten(jahr){
+  const mon = Array.from({ length:12 }, (_, i) => ({ k:jahr + '-' + String(i + 1).padStart(2, '0'), n:0, std:0, netto:0, brutto:0, offen:0 }));
+  const kunden = new Map(), ges = { n:0, std:0, netto:0, brutto:0, offen:0 };
+  const add = (z, r, s) => { if (!r.stornoVon) z.n++; z.std = cent(z.std + s.stunden); z.netto = cent(z.netto + s.netto); z.brutto = cent(z.brutto + s.brutto);
+    if (!r.storniert && !r.stornoVon && s.rest > 0.005) z.offen = cent(z.offen + s.rest); };
+  store.rechnungen.filter(r => r.festgeschrieben && r.datum.slice(0, 4) === jahr).forEach(r => {
+    const s = summe(r), c = clientOf(r.agbId), key = String(r.agbId || r.empf.name || '');
+    const k = kunden.get(key) || (kunden.set(key, { name:(c && c.name) || r.empf.name || 'Ohne Empfänger', n:0, std:0, netto:0, brutto:0, offen:0 }), kunden.get(key));
+    add(mon[+r.datum.slice(5, 7) - 1], r, s); add(k, r, s); add(ges, r, s);
+  });
+  return { mon, kunden:[...kunden.values()].filter(k => k.n || Math.abs(k.netto) > 0.005).sort((a, b) => b.netto - a.netto), ges };
+}
+function renderJahr(){
+  const jahre = [...new Set(store.rechnungen.filter(r => r.festgeschrieben).map(r => r.datum.slice(0, 4)))].sort();
+  const { mon, kunden, ges } = jahrDaten(jwJahr), vj = jahrDaten(String(+jwJahr - 1)).ges;
+  const h = heute().slice(0, 7), max = Math.max(1, ...mon.map(m => m.netto));
+  $('#jwJahr').textContent = jwJahr;
+  $('#jwZur').disabled = !jahre.length || jwJahr <= jahre[0];
+  $('#jwVor').disabled = jwJahr >= heute().slice(0, 4);
+  const std = v => Math.abs(v) > 0.005 ? dec1.format(v) : '–';
+  const vergl = (a, b) => Math.abs(b) > 0.005 ? (a >= b ? '+' : '−') + dec1.format(Math.round(Math.abs(a / b - 1) * 100)) + ' % zu ' + (+jwJahr - 1) : '';
+  const zeile = (name, z, extra) => '<tr' + (extra || '') + '><td>' + name + '</td><td' + (z.n ? '' : ' class="leer"') + '>' + (z.n || '–') + '</td><td>' + std(z.std)
+    + '</td><td>' + (Math.abs(z.netto) > 0.005 ? eur.format(z.netto) : '–') + '</td><td>' + (Math.abs(z.brutto) > 0.005 ? eur.format(z.brutto) : '–')
+    + '</td><td>' + (z.offen > 0.005 ? eur.format(z.offen) : '–') + '</td></tr>';
+  const kopf = (erste) => '<thead><tr><th>' + erste + '</th><th>Rechn.</th><th>Stunden</th><th>Netto</th><th>Brutto</th><th>Offen</th></tr></thead>';
+  const fuss = '<tfoot>' + zeile('Summe', ges) + '</tfoot>';
+  $('#jwInhalt').innerHTML = !ges.n && Math.abs(ges.netto) < 0.005
+    ? '<p class="hint">' + jwJahr + ' gibt es noch keine festgeschriebene Rechnung.</p>'
+    : '<div class="jw-kpis">'
+      + '<div><small>Umsatz netto</small><b>' + eur.format(ges.netto) + '</b><span>' + vergl(ges.netto, vj.netto) + '</span></div>'
+      + '<div><small>Stunden</small><b>' + dec1.format(ges.std) + ' Std.</b><span>' + (ges.std > 0.005 ? 'Ø ' + eur.format(cent(ges.netto / ges.std)) + ' je Std. (alles netto)' : '') + '</span></div>'
+      + '<div><small>Rechnungen</small><b>' + ges.n + '</b><span>' + eur.format(ges.brutto) + ' brutto</span></div>'
+      + '<div><small>Noch offen</small><b>' + eur.format(ges.offen) + '</b><span>aus ' + jwJahr + '</span></div></div>'
+      + '<h4>Je Monat</h4><table>' + kopf('Monat')
+      + '<tbody>' + mon.map(m => zeile(monatsName(m.k) + (m.netto > 0.005 ? '<span class="bar" style="width:' + Math.round(m.netto / max * 100) + '%"></span>' : ''), m, m.k === h ? ' class="jetzt"' : '')).join('') + '</tbody>' + fuss + '</table>'
+      + '<h4>Je Auftraggeber</h4><table>' + kopf('Auftraggeber')
+      + '<tbody>' + kunden.map(k => zeile(esc(k.name), k)).join('') + '</tbody>' + fuss + '</table>';
+}
+$('#jahrBtn').addEventListener('click', () => { jwJahr = jahrF || heute().slice(0, 4); renderJahr(); $('#dlgJahr').showModal(); });
+$('#jwZur').addEventListener('click', () => { jwJahr = String(+jwJahr - 1); renderJahr(); });
+$('#jwVor').addEventListener('click', () => { jwJahr = String(+jwJahr + 1); renderJahr(); });
 $('#sdNurDiff').addEventListener('change', renderSalden);
 $('#sdList').addEventListener('click', ev => {
   const b = ev.target.closest('button[data-vk]'); if (!b) return;
@@ -3473,8 +3549,10 @@ function renderGrid(){
         ? 'Keine Rechnung passt zu Filter und Suche.'
         : 'Noch keine Rechnung. Lege oben rechts eine an – Stammdaten kommen aus dem Auftragsbuch, die Stunden aus der Stempeluhr.') + '</p>';
   const off = view.reduce((s,r) => (r.festgeschrieben && !r.storniert) ? cent(s + summe(r).rest) : s, 0);
+  const std = view.reduce((s,r) => cent(s + summe(r).stunden), 0);
   $('#count').textContent = view.length + ' von ' + store.rechnungen.length + ' Rechnungen'
-    + (off > 0.005 ? ' · ' + eur.format(off) + ' offen' : '');
+    + (off > 0.005 ? ' · ' + eur.format(off) + ' offen' : '')
+    + (Math.abs(std) > 0.005 ? ' · ' + dec1.format(std) + ' Std.' : '');
   if (clientF) {
     const sd = salden().find(x => x.key === clientF);
     if (sd) $('#count').textContent += sd.saldo > 0.005 ? ' · Saldo: ' + eur.format(sd.saldo) + ' offen'
@@ -3600,6 +3678,7 @@ function renderDetail(scroll){
         ? s.gruppen.filter(g => g.basis).map(g => '<div><span>USt ' + dec1.format(g.satz) + ' % auf ' + eur.format(g.basis) + '</span><b>' + eur.format(g.steuer) + '</b></div>').join('')
         : '<div><span>' + (r.steuerfall === 'klein' ? 'ohne USt nach § 19 UStG' : 'Steuerschuld beim Empfänger') + '</span><b>—</b></div>')
     + '<div class="tot"><span>Rechnungsbetrag</span><b>' + eur.format(s.brutto) + '</b></div>'
+    + (s.stunden ? '<div class="std"><span>Stunden gesamt</span><b>' + dec1.format(s.stunden) + ' Std.</b></div>' : '')
     + (s.bezahlt ? '<div><span>abzüglich Zahlungen</span><b>− ' + eur.format(s.bezahlt) + '</b></div>' : '')
     + (fest && s.bezahlt ? '<div class="rest' + (s.rest <= 0.005 ? ' ok' : '') + '"><span>' + (s.rest < -0.005 ? 'zu viel bezahlt (Guthaben)' : 'noch offen') + '</span><b>' + eur.format(s.rest) + '</b></div>' : '')
     + '</div></div>'
@@ -4076,6 +4155,7 @@ function drucken(r){
         ? s.gruppen.filter(g => g.basis).map(g => '<div class="line"><span>zzgl. ' + dec1.format(g.satz) + ' % USt auf ' + eur.format(g.basis) + '</span><span>' + eur.format(g.steuer) + '</span></div>').join('')
         : '')
     + '<div class="tot"><span>' + (r.stornoVon ? 'Gutschriftbetrag' : 'Rechnungsbetrag') + '</span><span>' + eur.format(s.brutto) + '</span></div>'
+    + (s.stunden ? '<div><span>Stunden gesamt</span><span>' + dec1.format(s.stunden) + ' Std.</span></div>' : '')
     + '</div>'
 
     + (hinweis ? '<p class="p-note">' + esc(hinweis) + '</p>' : '')
