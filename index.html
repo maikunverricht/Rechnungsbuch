@@ -802,7 +802,7 @@ html,body{overflow-x:clip}
     <span class="selwrap"><select id="cSel" aria-label="Auftraggeber"></select></span>
     <span class="selwrap"><select id="jSel" aria-label="Jahr"></select></span>
     <button class="pill" id="saldenBtn" type="button">Salden</button>
-    <button class="pill" id="jahrBtn" type="button" title="Jahresübersicht: Umsatz und Stunden je Monat und Auftraggeber">Jahr</button>
+    <button class="pill" id="jahrBtn" type="button" title="Jahresübersicht: Umsatz und Stunden je Monat und Auftraggeber">Jahresansicht</button>
     <button class="pill primary" id="newRech" type="button">+ Rechnung</button>
     <span class="count" id="count"></span>
   </section>
@@ -3280,13 +3280,15 @@ function renderBilanz(){
     + '<span class="sub">' + (spaetE > 0.005 ? '<span class="late">' + eurK.format(spaetE) + ' überfällig</span>' : schulden > 0.005 ? 'nichts überfällig' : 'alles ausgeglichen')
     + (gutL > 0.005 ? ' · ' + eur.format(gutL) + ' zu viel überwiesen' : '') + '</span>'
     + '<span class="sub">Unterm Strich ' + (netto > 0.005 ? '+' : '') + eur.format(netto) + '</span></button>'
-    + '<div class="bil" style="--bc:var(--ok);cursor:default"><span class="k">Umsatz ' + jahr + ' · netto</span><span class="v">' + eurK.format(jSum) + '</span>'
+    + '<div class="bil" id="bilJahr" role="button" tabindex="0" title="Jahresansicht öffnen" style="--bc:var(--ok);cursor:pointer"><span class="k">Umsatz ' + jahr + ' · netto</span><span class="v">' + eurK.format(jSum) + '</span>'
     + '<span class="rb-monate" aria-hidden="true">' + mon.map((v, i) => '<i class="' + (i === mJetzt ? 'jetzt' : '') + '" style="height:' + Math.max(4, v / mMax * 100) + '%" title="' + eur.format(v) + '"></i>').join('') + '</span></div>';
 }
 $('#bilanz').addEventListener('click', ev => {
+  if (ev.target.closest('#bilJahr')) { $('#jahrBtn').click(); return; }
   const b = ev.target.closest('[data-bv]'); if (!b) return;
   richtung(b.dataset.bv);
 });
+$('#bilanz').addEventListener('keydown', ev => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.id === 'bilJahr') { ev.preventDefault(); $('#jahrBtn').click(); } });
 /* Seit 21.11.2026 fest in der Liste statt schwebend: Ausgang | Eingang. */
 function richtung(v){ setView(v); $$('[data-rv]').forEach(x => x.classList.toggle('an', x.dataset.rv === VIEW)); }
 document.addEventListener('click', ev => { const b = ev.target.closest('[data-rv]'); if (b) richtung(b.dataset.rv); });
@@ -3931,20 +3933,25 @@ function zeitVorschlag(){
   zStat = { gesamt: roh.length, auftrag: nachAuftrag.length, zeitraum: alle.length,
     von: nachAuftrag.length ? iso(nachAuftrag.reduce((m, b) => b.ts < m ? b.ts : m, nachAuftrag[0].ts)) : '',
     bis: nachAuftrag.length ? iso(nachAuftrag.reduce((m, b) => b.ts > m ? b.ts : m, nachAuftrag[0].ts)) : '' };
-  const satz = rateOf(orderOf(r.aufId)) ?? (clientOf(r.agbId)?.stundensatz ?? 0);
+  const satz = rateOf(orderOf(r.aufId)) ?? (clientOf(r.agbId)?.stundensatz ?? null);
+  /* Seit 22.12.2026: Es gilt der Satz aus dem Auftragsbuch – erst der Auftrag der Buchung,
+     dann der der Rechnung, dann der Auftraggeber. Der Satz, den die Stempeluhr in die
+     Buchung geschrieben hat, ist nur der Notnagel: er ist beim Buchen eingefroren und
+     war ohne hinterlegten Satz pauschal 60 €. Früher gewann der Satz der letzten Buchung
+     einer Gruppe – für alle ihre Stunden. Jetzt wird nach Satz getrennt. */
+  const satzVon = b => (b.aufId ? rateOf(orderOf(b.aufId)) : null) ?? satz ?? b.satz ?? 0;
   const grp = new Map();
-  const key = b => zVerd === 'auftrag' ? 'A'
+  const key = b => (zVerd === 'auftrag' ? 'A'
     : zVerd === 'taetigkeit' ? (b.notiz || 'ohne Tätigkeit')
-    : zVerd === 'tag' ? iso(b.ts) : b.key;
+    : zVerd === 'tag' ? iso(b.ts) : b.key) + '|' + satzVon(b);
   alle.sort((a,b) => a.ts - b.ts).forEach(b => {
     const k = key(b);
-    if (!grp.has(k)) grp.set(k, { k, h:0, quellen:[], det:[], satz:null, von:iso(b.ts), bis:iso(b.ts), notizen:new Set(), dup:false });
+    if (!grp.has(k)) grp.set(k, { k:k.slice(0, k.lastIndexOf('|')), h:0, quellen:[], det:[], satz:satzVon(b), von:iso(b.ts), bis:iso(b.ts), notizen:new Set(), dup:false });
     const g = grp.get(k);
     g.h += b.h; g.quellen.push(b.key); g.det.push(bDetail(b));
     if (b.notiz) g.notizen.add(b.notiz);
     const d = iso(b.ts);
     if (d < g.von) g.von = d; if (d > g.bis) g.bis = d;
-    if (b.satz != null) g.satz = b.satz;
   });
   const o = orderOf(r.aufId);
   return [...grp.values()].map(g => {
@@ -3954,7 +3961,7 @@ function zeitVorschlag(){
       : zVerd === 'taetigkeit' ? g.k
       : zVerd === 'tag' ? (o ? o.name : 'Leistungen') + ' – ' + fmtDate(g.k)
       : (notiz[0] || (o ? o.name : 'Leistung'));
-    return { text, h:cent(g.h), satz:cent(g.satz != null ? g.satz : satz), quellen:g.quellen, det:g.det,
+    return { text, h:cent(g.h), satz:cent(g.satz), quellen:g.quellen, det:g.det,
       von:g.von, bis:g.bis, dup:dupN > 0, dupN,
       notiz: zVerd === 'auftrag' ? (g.von === g.bis ? fmtDate(g.von) : fmtDate(g.von) + ' – ' + fmtDate(g.bis))
         : zVerd === 'tag' ? notiz.slice(0, 3).join(', ')
