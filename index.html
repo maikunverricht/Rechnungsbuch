@@ -515,7 +515,7 @@ footer.site .f-r{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-widt
 @media print{
   @page{ size:A4; margin:18mm 18mm 16mm 20mm; }
   html,body{background:#fff!important;color:#000!important}
-  .bg,.nav,main,footer.site,.toast,dialog{display:none!important}
+  .bg,.nav,main,footer.site,.toast,dialog,.wbl-band{display:none!important}
   .printpage{display:block;font-family:"Archivo",Arial,Helvetica,sans-serif;font-size:10.2pt;line-height:1.45;color:#000}
   .printpage *{box-sizing:border-box}
   .p-abs{font-size:7.2pt;color:#444;border-bottom:.4pt solid #999;padding-bottom:2pt;margin-bottom:3mm;letter-spacing:.01em}
@@ -923,6 +923,11 @@ html .rb-karte .d-head h2,
 html .rb-frist b{font-weight:400;letter-spacing:-.02em;font-variation-settings:normal}
 html .bilanz .bil::before,
 html .rb-karte.kopf::before{display:none}
+/* Beträge am Handy ganz zeigen */
+@media (max-width:560px){html .dstat{padding-left:12px;padding-right:12px}html .dstat .big{font-size:clamp(15px,4.6vw,21px);white-space:nowrap}
+  html .zahl{flex-wrap:wrap}html .zahl .n{white-space:normal;overflow:visible}}
+html[data-theme="light"] .sd .sal.off,html[data-theme="light"] .sd td.pos{color:var(--k-gold-text)}
+@media(max-width:430px){.rb-zk b{font-size:18px!important;letter-spacing:-.02em}}
 /* ═══ Ende Werkbank-Leitstand ═══ */
 </style>
 <!-- Himmel im Kopfband, eine Quelle für Kontor und alle Werkzeuge -->
@@ -2328,6 +2333,15 @@ function normStore(raw){
 const EIN = () => store.einstellungen;
 
 /* ── Datei ── */
+/* Nur eigene Sicherungen annehmen: eine fremde Datei gälte sonst als leerer Bestand */
+function eigeneDatei(raw, name){
+  if (raw && typeof raw === 'object' && Array.isArray(raw.rechnungen)) return raw;
+  throw new Error('„' + name + '“ ist keine Sicherung aus dem Rechnungsbuch. Es wurde nichts geändert.');
+}
+const dateiFehler = (e, sonst) => toast(e && /^„/.test(e.message) ? e.message : sonst);
+/* Umfang des Bestands für Rückfragen vor dem Ersetzen */
+const umfang = d => d.rechnungen.length + d.eingang.length;
+const umfangTxt = d => umfang(d) + ' Rechnungen';
 async function readHandle(h){ const txt = await (await h.getFile()).text(); return txt.trim() ? JSON.parse(txt) : structuredClone(LEER); }
 async function writeHandle(h, payload){
   const w = await h.createWritable();
@@ -2353,9 +2367,16 @@ function save({ immediate = false } = {}){
 async function attach(h, { load = true } = {}){
   const p = await h.queryPermission({ mode:'readwrite' });
   if (p !== 'granted' && await h.requestPermission({ mode:'readwrite' }) !== 'granted') return false;
+  let neuD = null;
+  if (load) {
+    neuD = normStore(eigeneDatei(await readHandle(h), h.name));
+    const inhalt = d => JSON.stringify([d.rechnungen, d.eingang, d.posten, d.einstellungen]);
+    if (umfang(store) && inhalt(neuD) !== inhalt(store)
+      && !confirm('Die Datei „' + h.name + '“ (' + umfangTxt(neuD) + ') ersetzt den aktuellen Bestand (' + umfangTxt(store) + '). Fortfahren?')) return false;
+  }
   ownHandle = h; ownReady = true;
   await idb.set('wb-rechnungsbuch', 'handle', h);
-  if (load) { store = normStore(await readHandle(h)); spiegeln(); }
+  if (neuD) { store = neuD; spiegeln(); }
   chipIdle(); return true;
 }
 async function fsOpen(){
@@ -2363,7 +2384,7 @@ async function fsOpen(){
   try {
     const [h] = await showOpenFilePicker({ multiple:false, types:[{ description:'Rechnungsbuch (JSON)', accept:{ 'application/json':['.json'] } }] });
     if (await attach(h)) { neu(); srcDlg(); toast('Verbunden mit ' + h.name); }
-  } catch(e){ if (e.name !== 'AbortError') toast('Datei konnte nicht geöffnet werden.'); }
+  } catch(e){ if (e.name !== 'AbortError') dateiFehler(e, 'Datei konnte nicht geöffnet werden.'); }
 }
 async function fsNew(){
   if (!FSA) { toast('Dieser Browser kann keine Datei anlegen – bitte Export verwenden.'); return; }
@@ -4040,7 +4061,7 @@ $('#formPos').addEventListener('submit', ev => {
   const pl = { art:E.art.value, text:E.text.value.trim(), menge:cent(num(E.menge.value) ?? 1),
     einheit:E.einheit.value, preis:cent(num(E.preis.value)), satz:num(E.satz.value) ?? 0, notiz:E.notiz.value.trim() };
   if (editPos) Object.assign(r.positionen.find(x => x.id === editPos), pl);
-  else r.positionen.push(Object.assign({ id:uid(), quellen:[] }, pl));
+  else r.positionen.push(Object.assign({ id:uid(), quellen:[], buchungen:[] }, pl));
   save(); neu(); toast(editPos ? 'Position gespeichert' : 'Position ergänzt');
 });
 $('#delPos').addEventListener('click', () => {
@@ -4241,6 +4262,8 @@ $('#formZahl').addEventListener('submit', ev => {
   if (!E.datum.value || b == null || b === 0) {
     ev.preventDefault(); $('#errZahl').textContent = 'Bitte Datum und einen Betrag ungleich null angeben.'; $('#errZahl').hidden = false; return;
   }
+  const mehr = cent(b - Math.max(0, summe(r).rest));
+  if (b > 0 && mehr > 0.005 && !confirm(eur.format(mehr) + ' mehr als offen. Der Überschuss steht danach als Guthaben im Saldo. Zahlung trotzdem erfassen?')) { ev.preventDefault(); return; }
   r.zahlungen.push({ id:uid(), datum:E.datum.value, betrag:cent(b), notiz:E.notiz.value.trim() });
   save(); neu(); toast('Zahlungseingang erfasst');
 });
@@ -4569,11 +4592,11 @@ $('#fsImport').addEventListener('click', () => { $('#dlgSrc').close(); $('#ownIn
 $('#ownInput').addEventListener('change', async ev => {
   const f = ev.target.files && ev.target.files[0]; if (!f) return;
   try {
-    const d = normStore(JSON.parse(await f.text()));
-    if (!confirm('Import ersetzt den aktuellen Bestand durch den aus „' + f.name + '“. Fortfahren?')) return;
+    const d = normStore(eigeneDatei(JSON.parse(await f.text()), f.name));
+    if (!confirm('Import ersetzt den aktuellen Bestand (' + umfangTxt(store) + ') durch den aus „' + f.name + '“ (' + umfangTxt(d) + '). Fortfahren?')) return;
     store = d; selId = null; await save({ immediate:true }); neu();
     toast('Importiert aus ' + f.name);
-  } catch(err){ toast('Datei konnte nicht gelesen werden.'); }
+  } catch(err){ dateiFehler(err, 'Datei konnte nicht gelesen werden.'); }
   finally { ev.target.value = ''; }
 });
 $('#abOpen').addEventListener('click', async () => {
@@ -4634,6 +4657,10 @@ $('#themeBtn').addEventListener('click', () => {
 $('meta[name="theme-color"]').content = root.getAttribute('data-theme') === 'light' ? '#EEF1F6' : '#06090E';
 $('#yr').textContent = new Date().getFullYear();
 addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+/* Wegwischen am Handy: nicht auf den Zeitgeber warten */
+const sofort = () => { if (dirty) { clearTimeout(saveT); save({ immediate:true }); } };
+addEventListener('pagehide', sofort);
+document.addEventListener('visibilitychange', () => { if (document.hidden) sofort(); });
 
 /* Entwürfe ziehen einen umbenannten Auftraggeber mit, solange der Empfänger
    nicht von Hand geändert wurde. Festgeschriebene Rechnungen bleiben, wie sie
